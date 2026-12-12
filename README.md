@@ -1,6 +1,6 @@
 # Windows Dotfiles
 
-My personal Windows configuration files and interactive PowerShell CLI manager for **PowerShell**, **Windows Terminal**, **VSCode**, **Neovim**, and **Git**. Built for [Hack Club Bashed](https://hackclub.com).
+My personal Windows configuration files and interactive PowerShell CLI manager for **PowerShell**, **Windows Terminal**, **VSCode**, **Neovim**, and **Git**.
 
 ## Preview
 
