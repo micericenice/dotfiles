@@ -1,11 +1,20 @@
-param(
+﻿param(
     [switch]$Install,
     [switch]$Status,
-    [switch]$Restore
+    [switch]$Restore,
+    [switch]$Apps
 )
 
 $DotfilesDir = "$HOME\dotfiles"
-$BackupRoot = "$HOME\dotfiles_backup"
+$BackupRoot  = "$HOME\dotfiles_backups"
+
+# Copy current Windows Terminal settings into repo if not yet tracked
+$WtTarget = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
+$WtSource = "$DotfilesDir\terminal\settings.json"
+if ((Test-Path $WtTarget) -and (-not (Test-Path $WtSource))) {
+    New-Item -ItemType Directory -Path "$DotfilesDir\terminal" -Force | Out-Null
+    Copy-Item $WtTarget $WtSource -Force
+}
 
 $Configs = [ordered]@{
     "PowerShell" = @{
@@ -20,27 +29,31 @@ $Configs = [ordered]@{
         Source = "$DotfilesDir\nvim\init.lua"
         Target = "$env:LOCALAPPDATA\nvim\init.lua"
     }
+    "WinTerminal" = @{
+        Source = $WtSource
+        Target = $WtTarget
+    }
 }
 
 function Show-Status {
-    Write-Host "`n=== Dotfiles Symlink Status ===" -ForegroundColor Cyan
+    Write-Host "`n=== Dotfiles Link Status ===" -ForegroundColor Cyan
     foreach ($Name in $Configs.Keys) {
         $Target = $Configs[$Name].Target
         $Source = $Configs[$Name].Source
 
         if (-not (Test-Path $Source)) {
-            Write-Host ("  {0,-12} : [NO SOURCE IN REPO]" -f $Name) -ForegroundColor DarkGray
+            Write-Host ("  {0,-13} : [NO SOURCE IN REPO]" -f $Name) -ForegroundColor DarkGray
         }
         elseif (Test-Path $Target) {
             $Item = Get-Item $Target -Force
-            if ($Item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-                Write-Host ("  {0,-12} : [LINKED] -> $Source" -f $Name) -ForegroundColor Green
+            if ($Item.LinkType) {
+                Write-Host ("  {0,-13} : [LINKED ($($Item.LinkType))] -> $Source" -f $Name) -ForegroundColor Green
             } else {
-                Write-Host ("  {0,-12} : [UNLINKED FILE EXISTS]" -f $Name) -ForegroundColor Yellow
+                Write-Host ("  {0,-13} : [UNLINKED FILE EXISTS]" -f $Name) -ForegroundColor Yellow
             }
         }
         else {
-            Write-Host ("  {0,-12} : [MISSING]" -f $Name) -ForegroundColor Red
+            Write-Host ("  {0,-13} : [MISSING]" -f $Name) -ForegroundColor Red
         }
     }
     Write-Host ""
@@ -52,8 +65,8 @@ function Install-Dotfiles {
 
     Write-Host "`nInstalling dotfiles..." -ForegroundColor Cyan
     foreach ($Name in $Configs.Keys) {
-        $Target = $Configs[$Name].Target
         $Source = $Configs[$Name].Source
+        $Target = $Configs[$Name].Target
 
         if (-not (Test-Path $Source)) {
             Write-Host "  Skipping $Name (not found in repo)" -ForegroundColor DarkGray
@@ -67,13 +80,14 @@ function Install-Dotfiles {
 
         if (Test-Path $Target) {
             $Item = Get-Item $Target -Force
-            if (-not $Item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+            if (-not $Item.LinkType) {
                 New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
                 Copy-Item -Path $Target -Destination "$BackupDir\$Name-$(Split-Path $Target -Leaf)" -Force
                 Write-Host "  Backed up original $Name config" -ForegroundColor Yellow
             }
             Remove-Item -Path $Target -Force
         }
+
         try {
             New-Item -ItemType SymbolicLink -Path $Target -Target $Source -Force -ErrorAction Stop | Out-Null
             Write-Host "  Linked $Name (SymbolicLink)!" -ForegroundColor Green
@@ -83,6 +97,20 @@ function Install-Dotfiles {
         }
     }
     Write-Host "`nDone! Run '. `$PROFILE' to reload PowerShell.`n" -ForegroundColor Cyan
+}
+
+function Install-Apps {
+    Write-Host "`nInstalling CLI Rice Tools via winget..." -ForegroundColor Cyan
+    $Packages = @(
+        "JanDeDobbeleer.OhMyPosh",
+        "Fastfetch-cli.Fastfetch",
+        "eza-community.eza"
+    )
+    foreach ($Pkg in $Packages) {
+        Write-Host "  Installing $Pkg..." -ForegroundColor Yellow
+        winget install $Pkg --accept-package-agreements --accept-source-agreements
+    }
+    Write-Host "`nDone! Restart your terminal so new PATH entries load.`n" -ForegroundColor Green
 }
 
 function Restore-Backups {
@@ -95,22 +123,30 @@ function Restore-Backups {
         Write-Host "`nNo backup folders found.`n" -ForegroundColor Yellow
         return
     }
-    Write-Host "`nLatest backup found: $($Latest.FullName)" -ForegroundColor Cyan
-    Get-ChildItem $Latest.FullName | ForEach-Object { Write-Host "  - $($_.Name)" -ForegroundColor Gray }
-    Write-Host "Copy files back manually or extend this function to auto-restore!`n" -ForegroundColor DarkGray
+    Write-Host "`nRestoring from $($Latest.FullName)..." -ForegroundColor Cyan
+    foreach ($Name in $Configs.Keys) {
+        $Target = $Configs[$Name].Target
+        $BackupFile = "$($Latest.FullName)\$Name-$(Split-Path $Target -Leaf)"
+        if (Test-Path $BackupFile) {
+            Copy-Item -Path $BackupFile -Destination $Target -Force
+            Write-Host "  Restored $Name!" -ForegroundColor Green
+        }
+    }
+    Write-Host ""
 }
 
-# main stuff
-if ($Status) { Show-Status; exit}
-if ($Install) { Install-Dotfiles; exit}
-if ($Restore) { Restores-Backups; exit}
+# --- Main Entry ---
+if ($Status)  { Show-Status; exit }
+if ($Install) { Install-Dotfiles; exit }
+if ($Restore) { Restore-Backups; exit }
+if ($Apps)    { Install-Apps; exit }
 
-# menu
 while ($true) {
-     Write-Host "=== Dotfiles Manager ===" -ForegroundColor Cyan
+    Write-Host "=== Dotfiles Manager ===" -ForegroundColor Cyan
     Write-Host "  [1] Install & Link Dotfiles"
-    Write-Host "  [2] Check Symlink Status"
-    Write-Host "  [3] View Latest Backups"
+    Write-Host "  [2] Check Link Status"
+    Write-Host "  [3] Restore Latest Backup"
+    Write-Host "  [4] Install CLI Rice Tools (OhMyPosh, Fastfetch, eza)"
     Write-Host "  [Q] Quit"
     $Choice = Read-Host "`nChoose an option"
 
@@ -118,6 +154,7 @@ while ($true) {
         "1" { Install-Dotfiles }
         "2" { Show-Status }
         "3" { Restore-Backups }
+        "4" { Install-Apps }
         "Q" { exit }
         default { Write-Host "Invalid choice.`n" -ForegroundColor Red }
     }

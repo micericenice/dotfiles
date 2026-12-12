@@ -4,6 +4,7 @@
     "livePreview.notifyOnOpenLooseFile": false,
     "jdk.telemetry.enabled": true,
     "terminal.integrated.initialHint": false,
+    "terminal.integrated.fontFamily": "JetBrainsMono Nerd Font",
     "terminal.integrated.allowedLinkSchemes": [
         "file",
         "http",
