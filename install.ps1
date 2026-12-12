@@ -2,13 +2,13 @@
     [switch]$Install,
     [switch]$Status,
     [switch]$Restore,
-    [switch]$Apps
+    [switch]$Apps,
+    [switch]$Extensions
 )
 
 $DotfilesDir = "$HOME\dotfiles"
 $BackupRoot  = "$HOME\dotfiles_backups"
 
-# Copy current Windows Terminal settings into repo if not yet tracked
 $WtTarget = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
 $WtSource = "$DotfilesDir\terminal\settings.json"
 if ((Test-Path $WtTarget) -and (-not (Test-Path $WtSource))) {
@@ -17,22 +17,11 @@ if ((Test-Path $WtTarget) -and (-not (Test-Path $WtSource))) {
 }
 
 $Configs = [ordered]@{
-    "PowerShell" = @{
-        Source = "$DotfilesDir\powershell\Microsoft.PowerShell_profile.ps1"
-        Target = $PROFILE
-    }
-    "VSCode" = @{
-        Source = "$DotfilesDir\vscode\settings.json"
-        Target = "$env:APPDATA\Code\User\settings.json"
-    }
-    "Neovim" = @{
-        Source = "$DotfilesDir\nvim\init.lua"
-        Target = "$env:LOCALAPPDATA\nvim\init.lua"
-    }
-    "WinTerminal" = @{
-        Source = $WtSource
-        Target = $WtTarget
-    }
+    "PowerShell"  = @{ Source = "$DotfilesDir\powershell\Microsoft.PowerShell_profile.ps1"; Target = $PROFILE }
+    "VSCode"      = @{ Source = "$DotfilesDir\vscode\settings.json"; Target = "$env:APPDATA\Code\User\settings.json" }
+    "Neovim"      = @{ Source = "$DotfilesDir\nvim\init.lua"; Target = "$env:LOCALAPPDATA\nvim\init.lua" }
+    "WinTerminal" = @{ Source = $WtSource; Target = $WtTarget }
+    "GitConfig"   = @{ Source = "$DotfilesDir\git\.gitconfig"; Target = "$HOME\.gitconfig" }
 }
 
 function Show-Status {
@@ -40,19 +29,16 @@ function Show-Status {
     foreach ($Name in $Configs.Keys) {
         $Target = $Configs[$Name].Target
         $Source = $Configs[$Name].Source
-
         if (-not (Test-Path $Source)) {
             Write-Host ("  {0,-13} : [NO SOURCE IN REPO]" -f $Name) -ForegroundColor DarkGray
-        }
-        elseif (Test-Path $Target) {
+        } elseif (Test-Path $Target) {
             $Item = Get-Item $Target -Force
             if ($Item.LinkType) {
                 Write-Host ("  {0,-13} : [LINKED ($($Item.LinkType))] -> $Source" -f $Name) -ForegroundColor Green
             } else {
                 Write-Host ("  {0,-13} : [UNLINKED FILE EXISTS]" -f $Name) -ForegroundColor Yellow
             }
-        }
-        else {
+        } else {
             Write-Host ("  {0,-13} : [MISSING]" -f $Name) -ForegroundColor Red
         }
     }
@@ -62,21 +48,14 @@ function Show-Status {
 function Install-Dotfiles {
     $Timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
     $BackupDir = "$BackupRoot\$Timestamp"
-
     Write-Host "`nInstalling dotfiles..." -ForegroundColor Cyan
     foreach ($Name in $Configs.Keys) {
         $Source = $Configs[$Name].Source
         $Target = $Configs[$Name].Target
-
-        if (-not (Test-Path $Source)) {
-            Write-Host "  Skipping $Name (not found in repo)" -ForegroundColor DarkGray
-            continue
-        }
+        if (-not (Test-Path $Source)) { continue }
 
         $TargetDir = Split-Path $Target -Parent
-        if (-not (Test-Path $TargetDir)) {
-            New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-        }
+        if (-not (Test-Path $TargetDir)) { New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null }
 
         if (Test-Path $Target) {
             $Item = Get-Item $Target -Force
@@ -101,28 +80,28 @@ function Install-Dotfiles {
 
 function Install-Apps {
     Write-Host "`nInstalling CLI Rice Tools via winget..." -ForegroundColor Cyan
-    $Packages = @(
-        "JanDeDobbeleer.OhMyPosh",
-        "Fastfetch-cli.Fastfetch",
-        "eza-community.eza"
-    )
-    foreach ($Pkg in $Packages) {
+    foreach ($Pkg in @("JanDeDobbeleer.OhMyPosh", "Fastfetch-cli.Fastfetch", "eza-community.eza")) {
         Write-Host "  Installing $Pkg..." -ForegroundColor Yellow
         winget install $Pkg --accept-package-agreements --accept-source-agreements
     }
-    Write-Host "`nDone! Restart your terminal so new PATH entries load.`n" -ForegroundColor Green
+    Write-Host "`nDone!`n" -ForegroundColor Green
+}
+
+function Install-Extensions {
+    $ExtFile = "$DotfilesDir\vscode\extensions.txt"
+    if (-not (Test-Path $ExtFile)) { Write-Host "`nNo extensions.txt found.`n" -ForegroundColor Yellow; return }
+    Write-Host "`nSyncing VSCode Extensions..." -ForegroundColor Cyan
+    Get-Content $ExtFile | Where-Object { $_.Trim() -ne "" } | ForEach-Object {
+        Write-Host "  Installing $_..." -ForegroundColor Yellow
+        code --install-extension $_ --force | Out-Null
+    }
+    Write-Host "`nAll VSCode extensions installed!`n" -ForegroundColor Green
 }
 
 function Restore-Backups {
-    if (-not (Test-Path $BackupRoot)) {
-        Write-Host "`nNo backups found at $BackupRoot.`n" -ForegroundColor Yellow
-        return
-    }
+    if (-not (Test-Path $BackupRoot)) { Write-Host "`nNo backups found.`n" -ForegroundColor Yellow; return }
     $Latest = Get-ChildItem $BackupRoot | Sort-Object Name -Descending | Select-Object -First 1
-    if (-not $Latest) {
-        Write-Host "`nNo backup folders found.`n" -ForegroundColor Yellow
-        return
-    }
+    if (-not $Latest) { Write-Host "`nNo backup folders found.`n" -ForegroundColor Yellow; return }
     Write-Host "`nRestoring from $($Latest.FullName)..." -ForegroundColor Cyan
     foreach ($Name in $Configs.Keys) {
         $Target = $Configs[$Name].Target
@@ -135,27 +114,46 @@ function Restore-Backups {
     Write-Host ""
 }
 
-# --- Main Entry ---
-if ($Status)  { Show-Status; exit }
-if ($Install) { Install-Dotfiles; exit }
-if ($Restore) { Restore-Backups; exit }
-if ($Apps)    { Install-Apps; exit }
+if ($Status)     { Show-Status; exit }
+if ($Install)    { Install-Dotfiles; exit }
+if ($Restore)    { Restore-Backups; exit }
+if ($Apps)       { Install-Apps; exit }
+if ($Extensions) { Install-Extensions; exit }
+
+# --- Interactive Arrow-Key TUI Menu ---
+$Options = @(
+    "Install & Link All Dotfiles",
+    "Check Link Status",
+    "Install CLI Rice Tools (OhMyPosh, Fastfetch, eza)",
+    "Sync VSCode Extensions",
+    "Restore Latest Backup",
+    "Quit"
+)
+$Selected = 0
 
 while ($true) {
-    Write-Host "=== Dotfiles Manager ===" -ForegroundColor Cyan
-    Write-Host "  [1] Install & Link Dotfiles"
-    Write-Host "  [2] Check Link Status"
-    Write-Host "  [3] Restore Latest Backup"
-    Write-Host "  [4] Install CLI Rice Tools (OhMyPosh, Fastfetch, eza)"
-    Write-Host "  [Q] Quit"
-    $Choice = Read-Host "`nChoose an option"
+    Clear-Host
+    Write-Host "=== Windows Dotfiles Manager (Up/Down + Enter) ===" -ForegroundColor Cyan
+    for ($i = 0; $i -lt $Options.Count; $i++) {
+        if ($i -eq $Selected) {
+            Write-Host "  > $($Options[$i])" -ForegroundColor Green
+        } else {
+            Write-Host "    $($Options[$i])" -ForegroundColor Gray
+        }
+    }
 
-    switch ($Choice.ToUpper()) {
-        "1" { Install-Dotfiles }
-        "2" { Show-Status }
-        "3" { Restore-Backups }
-        "4" { Install-Apps }
-        "Q" { exit }
-        default { Write-Host "Invalid choice.`n" -ForegroundColor Red }
+    $Key = [Console]::ReadKey($true).Key
+    if ($Key -eq "UpArrow")   { $Selected = ($Selected - 1 + $Options.Count) % $Options.Count }
+    if ($Key -eq "DownArrow") { $Selected = ($Selected + 1) % $Options.Count }
+    if ($Key -eq "Enter") {
+        Clear-Host
+        switch ($Selected) {
+            0 { Install-Dotfiles; Read-Host "Press Enter to return" }
+            1 { Show-Status; Read-Host "Press Enter to return" }
+            2 { Install-Apps; Read-Host "Press Enter to return" }
+            3 { Install-Extensions; Read-Host "Press Enter to return" }
+            4 { Restore-Backups; Read-Host "Press Enter to return" }
+            5 { exit }
+        }
     }
 }

@@ -1,0 +1,24 @@
+{
+  "logo": {
+    "type": "small",
+    "color": { "1": "cyan", "2": "blue" }
+  },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "cyan", "title": "yellow" }
+  },
+  "modules": [
+    "title",
+    "separator",
+    { "type": "os", "key": "OS     " },
+    { "type": "shell", "key": "Shell  " },
+    { "type": "terminal", "key": "Term   " },
+    { "type": "cpu", "key": "CPU    " },
+    { "type": "gpu", "key": "GPU    " },
+    { "type": "memory", "key": "Memory " },
+    { "type": "uptime", "key": "Uptime " },
+    "break",
+    "colors"
+  ]
+}
+
