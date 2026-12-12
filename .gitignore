@@ -1,0 +1,15 @@
+# Windows system files
+Thumbs.db
+Desktop.ini
+*.lnk
+
+# Local backups & logs
+*backup*
+*.log
+
+# Secrets & private keys (never push these!)
+*.env
+*.pem
+*.key
+id_rsa*
+id_ed25519*
